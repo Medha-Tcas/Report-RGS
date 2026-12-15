@@ -55,6 +55,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 dialog .hd{background:linear-gradient(90deg,var(--hdr1),var(--hdr2));color:#fff;padding:9px 14px;font-weight:600}
 dialog .bd{padding:12px 14px;max-height:70vh;overflow:auto}
 dialog .ft{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+#dlgBr{width:560px}
+.brbar{display:flex;gap:6px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
+.brbar input{flex:1;min-width:0}
+.brlist{max-height:48vh;overflow:auto;padding:4px 6px}
+.brrow{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;cursor:pointer}
+.brrow:hover{background:var(--row)}
+.brrow .bi{font-size:15px;width:18px;text-align:center}
+.brrow .bn{flex:1}
+.brrow small{color:var(--mut)}
+.brmsg{padding:10px;color:var(--mut)}
 .grid2{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center}
 #sCols{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 10px;margin:6px 0 10px}
 #sFn{width:100%;min-height:80px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
@@ -85,9 +95,9 @@ th .fb:hover{opacity:1;background:var(--accb)}th .fb.on{opacity:1;background:var
 <header class="top">
  <div class="brand"><b>KAVACH</b><span>R.G.S</span></div>
  <div class="tools">
-  <select id="dbSel" title="Section database held on the server"><option value="">Database…</option></select><button id="btnDb" title="Send a KAVACH_STATIONS .mdb from this computer to the server">Upload .mdb…</button><input id="mdb" type="file" accept=".mdb,.accdb" hidden>
-  <span id="dbname" title="Pick the section database">Database: not loaded</span>
-  <select id="rootSel" title="Log folder held on the server"><option value="">Log folder…</option></select><button id="btnDir" title="Read the log folder again (new files / new days)">Refresh</button>
+  <button id="btnDb" title="Pick the section's KAVACH_STATIONS .mdb on the computer running the server">Database…</button>
+  <span id="dbname" title="Press Database… and pick the section database on the server computer">Database: not loaded</span>
+  <button id="btnDir" title="Pick the Kavach log folder on the computer running the server">Log folder…</button>
   <span id="loaded">No log folder selected</span>
   <input id="apiUrl" placeholder="server address, e.g. https://xxxx.trycloudflare.com" style="display:none;width:300px">
   <select id="day" title="Jump to one day"><option value="">Pick day…</option></select>
@@ -141,6 +151,11 @@ th .fb:hover{opacity:1;background:var(--accb)}th .fb.on{opacity:1;background:var
  <p><b>Firm-specific event names</b> <span class="sub">— one per line as <code>216,Name</code>. Your database has no table for these, so they show as numbers until named.</span></p>
  <textarea id="sFn" placeholder="216,Example name"></textarea>
 </div><div class="ft"><button id="sCancel">Cancel</button><button id="sOk" class="p">Save</button></div></dialog>
+<dialog id="dlgBr"><div class="hd" id="brTitle">Pick a folder</div>
+ <div class="brbar"><button id="brUp" title="Up one folder">&uarr;</button><input id="brPath" placeholder="type or paste a path on the server computer, e.g. D:\KAVACH_NMS_LOG"><button id="brGo">Go</button></div>
+ <div class="bd brlist" id="brList"></div>
+ <div class="ft"><button id="brUse" class="p" style="display:none">Use this folder</button><button id="brClose">Close</button></div>
+</dialog>
 <dialog id="dlgHelp"><div class="hd">: HELP</div><div class="bd">
  <p><b>1.</b> Press <b>Database (.mdb)…</b> and pick the <code>KAVACH_STATIONS</code> database of the section you are working on. It supplies station names, health events, fault names and relay names. Reports cannot be generated until you do.</p>
  <p><b>2.</b> Press <b>Log folder…</b> and pick the <code>KAVACH_NMS_LOG</code> folder (it holds one sub-folder per day). Nothing is read yet; use <b>Pick day…</b> or <b>From / To</b> to choose the days.</p>
@@ -210,28 +225,32 @@ const cfgOut=()=>({temp:CFG.temp,fwdHigh:CFG.fwdHigh,revGood:CFG.revGood,revFair
 const down=e=>'server not reachable — the laptop must be on with the KAVACH server running ('+(e&&e.message||e)+')';
 function clearAll(){for(const k in S){S[k].rows=[];S[k].sheets=new Map();S[k].view=null;S[k].custom=null;S[k].locos=[];S[k].loco=''}}
 function setStations(list){STL=new Map();for(const x of list||[])STL.set(+x.id,x.label)}
-function dbShow(name,info){DBN=name;DBINFO=info||'';$('dbname').textContent='Database: '+name;$('dbname').title=DBINFO}
+function dbShow(name,info,p){DBN=name;DBINFO=info||'';$('dbname').textContent='Database: '+name;$('dbname').title=(p||'')+(info?' — '+info:'')}
+/* ---------- server-side folder browser (picks a file/folder on the laptop that runs the server, remembered there across restarts) ---------- */
+let BR={mode:'',cur:''};
+function brRow(label,sub,onClick,icon){const d=document.createElement('div');d.className='brrow';d.innerHTML=`<span class="bi">${icon}</span><span class="bn">${esc(label)}</span>${sub?`<small>${esc(sub)}</small>`:''}`;d.onclick=onClick;return d}
+async function brOpen(mode){BR.mode=mode;$('brTitle').textContent=mode==='db'?'Pick the section database (.mdb)':'Pick the Kavach log folder';
+  $('brUse').style.display=mode==='logs'?'inline-block':'none';$('dlgBr').showModal();await brGo(BR.cur||'')}
+async function brGo(p){const list=$('brList');list.innerHTML='<div class="brmsg">Reading…</div>';
+  let r;try{r=await call('/api/browse?path='+encodeURIComponent(p))}catch(e){list.innerHTML='<div class="brmsg">'+esc(down(e))+'</div>';return}
+  BR.cur=r.path;$('brPath').value=r.path||'(drives)';$('brUp').disabled=!r.parent;$('brUp').onclick=()=>brGo(r.parent||'');
+  list.innerHTML='';
+  if(r.dirs)for(const d of r.dirs)list.appendChild(brRow(d.name,'',()=>brGo(d.path),'📁'));
+  if(BR.mode==='db'&&r.dbs)for(const f of r.dbs)list.appendChild(brRow(f.name,'database',()=>brPickDb(f.path),'🗄'));
+  if(BR.mode==='logs'&&typeof r.bins==='number'&&r.bins)list.appendChild(brRow(r.bins+' .bin log file'+(r.bins>1?'s':'')+' in this folder','',()=>{},'📄'));
+  if(!(r.dirs&&r.dirs.length)&&!(BR.mode==='db'&&r.dbs&&r.dbs.length))list.appendChild(brRow('(nothing else here)','',()=>{},''))}
+async function brPickDb(fp){$('dlgBr').close();status('Loading database on the server…');
+  try{const r=await call('/api/db/path',{path:fp});if(r.error){status(r.error);return}setStations(r.stations);DBSET=true;dbShow(r.name,r.info,r.path);clearAll();fillStations();render();drawTabs();status('Database loaded: '+r.info+'. Press Generate to apply it.')}
+  catch(e){status(down(e))}}
+async function brPickLogs(){const p=BR.cur;$('dlgBr').close();status('Scanning the log folder on the server…');
+  try{const r=await call('/api/logroot/path',{path:p});idx=r.files;if(!idx.length){status('No .bin files found in that folder.');return}$('loaded').title=r.path;afterIndex(r.root)}
+  catch(e){status(e.message||down(e))}}
 async function connect(){status('Connecting to the server…');
   try{const c=await call('/api/config');$('apiUrl').style.display='none';
-    $('dbSel').innerHTML='<option value="">Database…</option>'+c.dbs.map(n=>`<option>${esc(n)}</option>`).join('');
-    $('rootSel').innerHTML='<option value="">Log folder…</option>'+c.roots.map(n=>`<option>${esc(n)}</option>`).join('');
-    if(c.roots.length===1&&!c.root){$('rootSel').value=c.roots[0]}
-    if(c.db){$('dbSel').value=c.db;const r=await call('/api/db',{name:c.db});setStations(r.stations);DBSET=true;dbShow(c.db,r.info)}
-    if(c.root){$('rootSel').value=c.root;idx=c.files;afterIndex(c.root)}
-    else if(c.roots.length===1)await loadIndex();
-    if(!c.db&&c.dbs.length===1){$('dbSel').value=c.dbs[0];await loadDbName(c.dbs[0])}
-    status(DBSET&&idx.length?'Ready. Pick the date range, a report tab and press Generate.':'Choose the section database and the log folder to begin.')}
+    if(c.db){setStations([]);DBSET=true;dbShow(c.db,c.dbInfo,c.dbPath);const r2=await call('/api/db/path',{path:c.dbPath}).catch(()=>null);if(r2&&!r2.error)setStations(r2.stations)}
+    if(c.root&&c.files){idx=c.files;$('loaded').title=c.rootPath||'';afterIndex(c.root)}
+    status(DBSET&&idx.length?'Ready. Pick the date range, a report tab and press Generate.':'Press Database… and Log folder… to choose them on the server computer — it remembers your choice next time.')}
   catch(e){status(down(e));$('apiUrl').style.display='';$('apiUrl').value=API}}
-async function loadDbName(name){status('Loading database on the server…');
-  try{const r=await call('/api/db',{name});setStations(r.stations);DBSET=true;dbShow(name,r.info);clearAll();fillStations();render();drawTabs();status('Database loaded: '+r.info+'. Press Generate to apply it.')}
-  catch(e){status('Could not load database: '+e.message)}}
-async function uploadDb(f){status('Sending database to the server…');
-  try{const r=await fetch(API+'/api/db/upload?name='+encodeURIComponent(f.name),{method:'POST',headers:{'X-Sid':SID},body:await f.arrayBuffer()});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
-    setStations(j.stations);DBSET=true;dbShow(f.name,j.info);clearAll();fillStations();render();drawTabs();status('Database loaded: '+j.info+'. Press Generate to apply it.')}
-  catch(e){status('Could not load database: '+e.message)}}
-async function loadIndex(){const n=$('rootSel').value;if(!n){status('Pick the log folder.');return}status('Scanning the log folder on the server…');
-  try{const r=await call('/api/index',{root:n});idx=r.files;if(!idx.length){status('No .bin files found in that folder.');return}afterIndex(r.root)}
-  catch(e){status(e.message)}}
 function fillStations(extra){const keep=$('stn').value;if(extra)for(const x of extra)if(!STL.has(+x.id))STL.set(+x.id,x.label);
   const opts=[...STL.keys()].sort((a,b)=>a-b).map(id=>`<option value="${id}">${esc(STL.get(id))} (${id})</option>`).join('');
   $('stn').innerHTML='<option value="">'+(tab.id==='inps'?'Select station…':'All')+'</option>'+opts;$('stn').value=keep;const gk=$('gstn').value;$('gstn').innerHTML=opts||'<option value="">-</option>';if(gk)$('gstn').value=gk}
@@ -520,9 +539,10 @@ try{const f=JSON.parse(localStorage.getItem('kd_fn')||'{}');if(f&&typeof f==='ob
 $('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=(r.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))=='dark'?'light':'dark'};
 $('day').onchange=()=>{const d=$('day').value;if(d){$('from').value=d+'T00:00:00';$('to').value=d+'T23:59:59';drawTabs()}};
 $('from').onchange=$('to').onchange=drawTabs;
-$('dbSel').onchange=()=>{const n=$('dbSel').value;if(n)loadDbName(n)};
-$('btnDb').onclick=()=>$('mdb').click();$('mdb').onchange=async e=>{const f=e.target.files[0];if(f)await uploadDb(f);e.target.value=''};
-$('rootSel').onchange=loadIndex;$('btnDir').onclick=loadIndex;
+$('btnDb').onclick=()=>brOpen('db');
+$('btnDir').onclick=()=>brOpen('logs');
+$('brUse').onclick=brPickLogs;$('brClose').onclick=()=>$('dlgBr').close();$('brGo').onclick=()=>brGo($('brPath').value.trim());
+$('brPath').onkeydown=e=>{if(e.key==='Enter')brGo($('brPath').value.trim())};
 $('apiUrl').onchange=()=>{API=$('apiUrl').value.trim().replace(/\/+$/,'');try{localStorage.setItem('kd_api',API)}catch(e){}connect()};
 $('btnGen').onclick=()=>{generate(tab)};$('btnClr').onclick=()=>{const st=S[tab.id];closePop();$('stn').value='';$('q').value='';st.colf={};st.sheet='All';st.cols=null;st.page=1;render()};
 $('viewBy').onchange=async()=>{const t=tab,st=S[t.id];st.viewBy=$('viewBy').value;st.loco='';st.cols=null;st.page=1;st.colf={};st.view=null;
@@ -543,7 +563,7 @@ $('btnSet').onclick=openSettings;$('sOk').onclick=saveSettings;$('sCancel').oncl
 $('btnHelp').onclick=()=>$('dlgHelp').showModal();$('hClose').onclick=()=>$('dlgHelp').close();
 $('gGen').onclick=graphGen;$('gev').onchange=drawGraph;
 drawTabs();pick(TABS[0]);connect();
-window.__kd={generate,loadDbName,loadIndex,connect,get idx(){return idx},get S(){return S},TABS,pick,get tab(){return tab},exportSheet,exportAll,applyOrder,zipStore,render,graphGen,drawGraph,relayCount};
+window.__kd={generate,connect,brOpen,brGo,brPickDb,brPickLogs,get idx(){return idx},get S(){return S},TABS,pick,get tab(){return tab},exportSheet,exportAll,applyOrder,zipStore,render,graphGen,drawGraph,relayCount};
 }
 
 kdUI();</script>
