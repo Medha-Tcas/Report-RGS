@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KAVACH R.G.S</title>
+<meta name="claude:search" content="Kavach NMS log decoder and report generator. Load a section database and the Kavach log folder, pick a date range and a report tab (station health, signal, loco position, train mission, OP Summary, interlocking, faults) and read the decoded tables, copy cells or export to Excel. Similar to a desktop railway log reporting tool.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#eef1f6;--card:#fff;--ink:#17202e;--mut:#667085;--line:#d5dbe6;--acc:#1f5eff;--accb:#e6eeff;--hdr1:#102a54;--hdr2:#1d4a8f;--hdrt:#fff;--th:#e9eef7;--ok:#12805c;--warn:#8a5a00;--row:#f7f9fc}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f141b;--card:#171d27;--ink:#e6eaf0;--mut:#98a2b3;--line:#2a3340;--acc:#6b95ff;--accb:#1c2a4d;--hdr1:#0b1730;--hdr2:#173a73;--th:#202938;--ok:#4ad19b;--warn:#f0b44c;--row:#1b2230}}
+:root[data-theme="dark"]{--bg:#0f141b;--card:#171d27;--ink:#e6eaf0;--mut:#98a2b3;--line:#2a3340;--acc:#6b95ff;--accb:#1c2a4d;--hdr1:#0b1730;--hdr2:#173a73;--th:#202938;--ok:#4ad19b;--warn:#f0b44c;--row:#1b2230}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;min-height:100%}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--acc)}button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+header.top{background:linear-gradient(90deg,var(--hdr1),var(--hdr2));color:var(--hdrt);padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.brand{font-size:20px;letter-spacing:.5px;white-space:nowrap}.brand b{font-weight:800}.brand span{opacity:.85;font-weight:300;margin-left:6px}
+.tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:12px}.tools label{display:inline-flex;gap:5px;align-items:center}
+.tools button,.tools input,.tools select{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35);color:#fff;color-scheme:dark}
+.tools select option,.tools select optgroup{background:#fff;color:#17202e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tools select option{background:#171d27;color:#e6eaf0}}
+:root[data-theme="dark"] .tools select option{background:#171d27;color:#e6eaf0}
+select option{background:var(--card);color:var(--ink)}
+.tools button:hover{background:rgba(255,255,255,.25)}
+#dbname{opacity:.9;max-width:30ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#loaded{opacity:.9;max-width:40ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav#tabs{display:flex;flex-wrap:wrap;gap:2px;background:var(--card);border-bottom:1px solid var(--line);padding:6px 10px 0}
+nav#tabs button{border-radius:6px 6px 0 0;border-bottom:0;background:var(--th);margin-bottom:-1px}
+nav#tabs button.on{background:var(--bg);border-color:var(--line);color:var(--acc);font-weight:600}
+nav#tabs small{margin-left:6px;color:var(--mut);font-size:10px}
+main{padding:10px 12px 16px}
+.row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px}
+.row label{display:inline-flex;gap:6px;align-items:center;color:var(--mut)}
+#radioW,#viewW,#locoW{display:none}tr.grp>td{border-top:2px solid var(--acc)}
+.range{margin-left:auto;color:var(--mut);font-variant-numeric:tabular-nums}
+.gridw{overflow:auto;max-height:calc(100vh - 330px);min-height:220px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:separate;border-spacing:0;width:100%}
+th,td{padding:4px 9px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);white-space:nowrap;text-align:left;max-width:520px;overflow:hidden;text-overflow:ellipsis}
+thead th{position:sticky;top:0;background:var(--th);z-index:2;font-weight:600}
+thead tr.fr th{top:27px;padding:2px 3px;background:var(--card);z-index:2}
+thead tr.fr input{width:100%;min-width:56px;padding:2px 5px;font-size:11px}
+tbody tr:nth-child(even) td{background:var(--row)}
+th.fz,td.fz{position:sticky;left:0;z-index:3}
+.empty{padding:30px;text-align:center;color:var(--mut)}
+.pager{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px}
+.pager input[type=number]{width:70px}
+#status{margin-left:auto;color:var(--mut)}
+#pinfo{color:var(--mut)}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);padding:0;max-width:min(680px,94vw);width:100%}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog .hd{background:linear-gradient(90deg,var(--hdr1),var(--hdr2));color:#fff;padding:9px 14px;font-weight:600}
+dialog .bd{padding:12px 14px;max-height:70vh;overflow:auto}
+dialog .ft{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.grid2{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center}
+#sCols{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 10px;margin:6px 0 10px}
+#sFn{width:100%;min-height:80px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.sub{color:var(--mut)}
+#gsvg svg{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.gl{stroke:var(--line);stroke-width:1}.gbg{fill:var(--card)}svg text{fill:var(--mut);font-size:11px}
+.gp{fill:none;stroke:var(--acc);stroke-width:1.4}.gc{stroke:var(--mut);stroke-dasharray:3 3}.gdot{fill:var(--acc)}
+@media print{header.top,nav#tabs,.row,.pager,#status,dialog{display:none!important}
+ body::before{content:attr(data-pt);display:block;font-size:16px;font-weight:700;margin:0 0 8px}
+ .gridw{max-height:none;overflow:visible;border:0}thead tr.fr{display:none}th,td{max-width:none;white-space:normal;font-size:10px}}
+th{white-space:nowrap}th span{vertical-align:middle}
+#bd td{user-select:none;cursor:cell}#bd td.sel,#bd tr:nth-child(even) td.sel{background:rgba(59,130,246,.38)}
+th span{cursor:pointer}
+.fpop .fsort{flex-wrap:wrap;gap:4px 10px;justify-content:flex-start}
+th.ck,td.ck{width:30px;min-width:30px;text-align:center;padding:2px 6px}
+th .fb{border:0;background:transparent;padding:2px 3px;margin-left:6px;border-radius:4px;color:var(--acc);cursor:pointer;vertical-align:middle;line-height:0;opacity:.75}
+th .fb:hover{opacity:1;background:var(--accb)}th .fb.on{opacity:1;background:var(--acc);color:#fff}
+.fpop{position:fixed;z-index:60;width:270px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.35);padding:10px 12px;font-size:13px}
+.fpop a{color:var(--acc);cursor:pointer;user-select:none}.fpop a:hover{text-decoration:underline}
+.fpop .fr1,.fpop .fr2{display:flex;justify-content:space-between;margin:2px 2px 8px}.fpop .fr2{margin:10px 2px 2px}
+.fpop .fsr{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:var(--acc)}.fpop .fsr input{flex:1;min-width:0}
+.fpop .fl{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+.fpop .fl label{display:flex;align-items:center;gap:7px;padding:2px 0;white-space:nowrap}
+.fpop .fn2{color:var(--mut);font-size:11px;margin-top:4px}
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="brand"><b>KAVACH</b><span>R.G.S</span></div>
+ <div class="tools">
+  <select id="dbSel" title="Section database held on the server"><option value="">Database…</option></select><button id="btnDb" title="Send a KAVACH_STATIONS .mdb from this computer to the server">Upload .mdb…</button><input id="mdb" type="file" accept=".mdb,.accdb" hidden>
+  <span id="dbname" title="Pick the section database">Database: not loaded</span>
+  <select id="rootSel" title="Log folder held on the server"><option value="">Log folder…</option></select><button id="btnDir" title="Read the log folder again (new files / new days)">Refresh</button>
+  <span id="loaded">No log folder selected</span>
+  <input id="apiUrl" placeholder="server address, e.g. https://xxxx.trycloudflare.com" style="display:none;width:300px">
+  <select id="day" title="Jump to one day"><option value="">Pick day…</option></select>
+  <label>From <input id="from" type="datetime-local" step="1"></label>
+  <label>To <input id="to" type="datetime-local" step="1"></label>
+  <button id="btnSet">Report Settings</button><button id="btnHelp">Help</button><button id="th" title="Light / dark">◐</button>
+ </div>
+</header>
+<nav id="tabs"></nav>
+<main>
+ <section id="pr">
+  <div class="row">
+   <label><span id="stnLbl">Kavach Id/Code</span> <select id="stn"></select></label>
+   <label id="viewW" title="Group the report by station or by loco">View <select id="viewBy"><option value="station">Station wise</option><option value="loco">Loco wise</option></select></label>
+   <label id="locoW">Loco Id <select id="locoSel"><option value="">All</option></select></label>
+   <button id="btnGen" class="p">Generate</button><button id="btnClr">Clear Filter</button>
+   <label>Search <input id="q" type="search" placeholder="text in info…"></label>
+   <button id="saveFail" style="display:none">Save Input Failure</button><button id="relayCnt" style="display:none">Relay Status Count</button>
+   <span id="status"></span>
+  </div>
+  <div class="row">
+   <label>Report Name : <select id="sheetSel"><option>-</option></select></label>
+   <span id="gprsCtl" style="display:none;align-items:center;gap:8px"><label>Min count : <input id="gMin" type="number" min="1" style="width:64px"></label><button id="gCnt" type="button">Count Col: ON</button></span>
+   <button id="bCopy" title="Copy the selected cells (also Ctrl+C). Drag or Shift+click to select; double-click a row to select it; click a column title to select the column; Ctrl+A selects the page">Copy</button><button id="bCopyChk" title="Copy the rows whose check box is ticked (with headers)">Copy checked</button><button id="bCopyAll" title="Copy every row of this report (with headers) to the clipboard">Copy all rows</button><button id="bSave" title="Save every page of this report into one sheet">Save</button><button id="bSaveAll" title="Save every report of this tab, one sheet each, in one file">Save All</button><button id="bPrint">Print</button>
+   <span id="pinfo"></span><span class="range" id="range">- To -</span>
+  </div>
+  <div class="gridw"><table><thead id="hd"></thead><tbody id="bd"></tbody></table><div id="empty" class="empty">Open one or more Kavach .bin log files to begin.</div></div>
+  <div class="pager"><button id="pf" title="First Page">⏮</button><button id="pp" title="Previous Page">◀</button>
+   <span>Page : <input id="pgNo" type="number" min="1" value="1"> / <b id="pgTot">-</b></span>
+   <button id="pn" title="Next Page">▶</button><button id="pl" title="Last Page">⏭</button></div>
+ </section>
+ <section id="pg" style="display:none">
+  <div class="row"><label>Kavach Id/Code <select id="gstn"></select></label><button id="gGen" class="p">Generate</button>
+   <label>Parameter <select id="gev"><option value="">-</option></select></label><span id="gstat" class="sub"></span></div>
+  <div id="gsvg"><p class="empty">Pick a station and press Generate to plot station-health values over time.</p></div>
+ </section>
+</main>
+<dialog id="dlgSet"><div class="hd">: REPORT SETTINGS</div><div class="bd">
+ <div class="grid2"><label for="sRows">Rows Per Page :</label><input id="sRows" type="number" min="10" max="5000">
+  <label for="sSave">Save Title :</label><input id="sSave"><label for="sPrint">Print Title :</label><input id="sPrint">
+  <label for="sFreeze">Freeze Column Count :</label><input id="sFreeze" type="number" min="0" max="8"></div>
+ <p><b>Station Health &amp; GPRS report limits</b> <span class="sub">(used by the extra report sheets of those two tabs)</span></p>
+ <div class="grid2"><label for="sTemp">Temperature limit (°C) :</label><input id="sTemp" type="number">
+  <label for="sFwd">High Fwd power limit :</label><input id="sFwd" type="number" step="0.1">
+  <label for="sRevG">Rev power - Good up to :</label><input id="sRevG" type="number" step="0.1">
+  <label for="sRevF">Rev power - Fair up to :</label><input id="sRevF" type="number" step="0.1">
+  <label for="sGRep">GPRS "Repeatedly Logging" above :</label><input id="sGRep" type="number" min="1">
+  <label for="sGMin">GPRS Fault Msg Count - minimum count :</label><input id="sGMin" type="number" min="1">
+  <label for="sGCnt">GPRS Fault Msg Count - show Count column :</label><input id="sGCnt" type="checkbox"></div>
+ <p><b>Show Column</b> <span class="sub">(for the report currently shown)</span></p><div id="sCols"></div>
+ <p><b>Firm-specific event names</b> <span class="sub">— one per line as <code>216,Name</code>. Your database has no table for these, so they show as numbers until named.</span></p>
+ <textarea id="sFn" placeholder="216,Example name"></textarea>
+</div><div class="ft"><button id="sCancel">Cancel</button><button id="sOk" class="p">Save</button></div></dialog>
+<dialog id="dlgHelp"><div class="hd">: HELP</div><div class="bd">
+ <p><b>1.</b> Press <b>Database (.mdb)…</b> and pick the <code>KAVACH_STATIONS</code> database of the section you are working on. It supplies station names, health events, fault names and relay names. Reports cannot be generated until you do.</p>
+ <p><b>2.</b> Press <b>Log folder…</b> and pick the <code>KAVACH_NMS_LOG</code> folder (it holds one sub-folder per day). Nothing is read yet; use <b>Pick day…</b> or <b>From / To</b> to choose the days.</p>
+ <p><b>3.</b> Choose a report tab, optionally a <b>Kavach Id/Code</b>, then press <b>Generate</b>. Only the log files of the selected days that belong to that report are read. Nothing leaves your browser.</p>
+ <p><b>4.</b> <b>Report Name</b> switches between the sheets of a report (like the desktop tool). Type in the filter boxes under the headers to filter a column.</p>
+ <p><b>5.</b> On <b>Station Signal Info</b> and <b>Loco Position Info</b>, <b>View</b> switches between <b>Station wise</b> (grouped by Kavach Id) and <b>Loco wise</b> (grouped by Loco Id; the <b>Loco Id</b> box then shows one loco). A thicker line marks where the group changes.</p>
+ <p><b>6.</b> <b>Save</b> writes every row of the report shown (all pages, current filters) into one sheet. <b>Save All</b> writes every report of the tab, one sheet each, into one file (.xlsx up to 200,000 rows in total, otherwise one .zip holding a .csv per report). <b>Print</b> prints the current page.</p>
+ <p><b>7.</b> Reports are generated one after another and never cancelled: if you press Generate on another tab while one is running, it is queued and both results are kept.</p>
+ <p><b>8.</b> <b>Train Mission</b> joins each loco's Loco Regular rows (Loco Position log) with the Station Signal rows that answer them (movement authority, speed, gradient, level-crossing, turnout, tag-linking, track-condition and TSR profiles), loco by loco. <b>Train Session</b> joins each Access Request with its Access Authority. Both read the STN_SIG and LOCO_POS files of the chosen days; columns starting <code>Loco.</code> come from the loco, <code>Stn.</code> from the station.</p>
+ <p><b>9.</b> Column titles come from the field names used in the tool's decoder code. A trailing <b>~</b> marks a name inferred from the field size and its neighbours; <b>Fld(nb)</b> is a field whose meaning the code does not state. Profile reports have one row per entry.</p>
+ <p><b>10.</b> <b>OP Summary</b> reads the loco rows of the LOCO_POS logs of the chosen days (the same Loco Regular data as Train Mission: Date, Time, Station, Loco Id, Direction, Mode, Brake, Abs Loc, Speed, RFID, TIN). <b>Operational Availability</b> lists each trail with down time/distance and % availability; <b>Mode Transitions &amp; Failures</b> lists unexpected mode changes (shown as short codes such as FS-SR; LS to OS is left out) and EB/FSB/NSB brake applications. Abs Loc and times are shown as start - end in one column.</p>
+ <p><b>11.</b> <b>Station Health Info</b> also gets the hourly report of your Report Generator: pick <b>All Hours</b>, <b>Latest Hour</b>, <b>Day Report</b> or <b>Station Wise</b> (the same hourly rows grouped by station) in Report Name; <b>All</b> is the full list of decoded events. <b>GPRS Station Faults</b> gets <b>Active Faults</b> (unresolved faults) and <b>Fault Msg Count</b> (repeatedly logging faults). On <b>Fault Msg Count</b> the toolbar has <b>Min count</b> and a <b>Count Col ON/OFF</b> toggle; the other limits are in Report Settings; <b>Save</b> on these sheets writes the styled Excel.</p>
+ <p class="sub">Fields shown as Fld(nb) / Fld(nB) are decoded numbers whose titles come from the desktop tool's DisplayFields.xls, which was not provided.</p>
+</div><div class="ft"><button id="hClose" class="p">Close</button></div></dialog>
+
+<script>/* KAVACH R.G.S - screen only. Every decoding step runs on the KAVACH server. */
+let STL=new Map(),DBSET=false;const stn=id=>STL.has(+id)?STL.get(+id):String(id);
+function kdUI(){
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const TABS=[
+ {id:'health',name:'Station Health Info',ctrl:[23]},
+ {id:'signal',name:'Station Signal Info',ctrl:[17],radio:1,view:1},
+ {id:'loco',name:'Loco Position Info',ctrl:[18],radio:1,view:1},
+ {id:'msn',name:'Train Mission',ctrl:[17,18],radio:1,view:1,merge:'mission'},
+ {id:'ssn',name:'Train Session',ctrl:[17,18],radio:1,view:1,merge:'session'},
+ {id:'ops',name:'OP Summary',ctrl:[18],opsum:1},
+ {id:'inps',name:'Interlocking',ctrl:[21,22]},
+ {id:'adj',name:'Adjacent Kavach Info',ctrl:[20]},
+ {id:'flt',name:'GPRS Station Faults',ctrl:[25]},
+ {id:'rssi',name:'RSSI Info',ctrl:[32,33]},
+ {id:'sim',name:'SIM Info',ctrl:[64]},
+ {id:'graph',name:'Graphs',ctrl:[23],graph:1}];
+let tab=TABS[0],FN={},CFG={rows:200,saveTitle:'',printTitle:'',freeze:0,temp:60,fwdHigh:10.5,revGood:0.5,revFair:0.8,gprsRepeat:8,gprsMin:2,gprsShowCount:true};
+const S={};TABS.forEach(t=>S[t.id]={rows:[],sheets:new Map(),sheet:'All',page:1,hidden:{},colf:{},view:null,cols:null,viewBy:'station',loco:'',locos:[]});
+S.msn.viewBy='loco';S.ssn.viewBy='loco';
+const TH=['Date','Time','Kavach Code','Kavach Id','Seq No'];
+/* ---------- helpers ---------- */
+const nrm=v=>{v=v||'';return v.length==16?v+':00':v};
+const radioOf=e=>{const m=/· (Radio \d|Ethernet \d)/.exec(e);return m?m[1]:''};
+const sheetName=(r,t=tab)=>{let e=String(r[7]);if(t.id==='inps')return 'Interlocking';if(FN&&/^Firm event (\d+) \(/.test(e)){const id=/^Firm event (\d+)/.exec(e)[1];if(FN[id])e=FN[id]+' (firm event '+id+')'}
+  const i=e.lastIndexOf(' › ');return i>=0?e.slice(i+3):e};
+function parseInfo(s){const p=[],rest=[];for(const seg of String(s).split('; ')){const m=/^([A-Za-z][\w()\/.#~+\- ]{0,44}?)=([\s\S]*)$/.exec(seg);if(m)p.push([m[1],m[2]]);else rest.push(seg)}return{p,rest:rest.join('; ')}}
+function status(t){$('status').textContent=t}
+/* ---------- log index (folder of day sub-folders) ---------- */
+let idx=[],DBN='not loaded',DBINFO='';
+const KNOWN={health:['STN_HEL'],signal:['STN_SIG'],loco:['LOCO_POS'],msn:['STN_SIG','LOCO_POS'],ssn:['STN_SIG','LOCO_POS'],ops:['LOCO_POS'],inps:['STN_INPS'],adj:['ASK_RRI','STN_ADJ'],flt:['STN_FAULT'],rssi:['STN_FAULT','RSSI'],sim:['SIM_INFO'],graph:['STN_HEL']};
+const ALLK=new Set(Object.values(KNOWN).flat());
+const preOf=n=>n.replace(/\.bin$/i,'').replace(/[_-]?\d{4}-\d{2}-\d{2}.*$/,'').toUpperCase();
+function wants(t,f){const k=KNOWN[t.id]||[];if(k.some(x=>f.pre===x||(x==='RSSI'&&f.pre.includes('RSSI'))))return true;return false}
+function neededFiles(t,o){const fd=nrm(o?o.from:$('from').value).slice(0,10),td=nrm(o?o.to:$('to').value).slice(0,10);
+  return idx.filter(f=>wants(t,f)&&(!f.day||((!fd||f.day>=fd)&&(!td||f.day<=td)))).sort((a,b)=>(a.day+a.name).localeCompare(b.day+b.name))}
+function afterIndex(root){const days=[...new Set(idx.map(f=>f.day).filter(Boolean))].sort();
+  $('day').innerHTML='<option value="">Pick day…</option>'+days.slice().reverse().map(d=>`<option>${d}</option>`).join('');
+  if(days.length){const d=days[days.length-1];$('from').value=d+'T00:00:00';$('to').value=d+'T23:59:59'}
+  $('loaded').textContent=(root||'Log')+': '+idx.length.toLocaleString()+' files'+(days.length?', '+days.length+' day'+(days.length>1?'s':'')+' ('+days[0]+' … '+days[days.length-1]+')':'');
+  status('Log folder indexed. Pick the date range, a report tab and press Generate.');
+  for(const k in S){S[k].rows=[];S[k].sheets=new Map();S[k].view=null;S[k].custom=null;S[k].locos=[];S[k].loco=''}
+  drawTabs();fillStations();render()}
+/* ---------- server connection (all decoding happens on the KAVACH server) ---------- */
+let API='';try{API=(new URLSearchParams(location.search).get('api')||localStorage.getItem('kd_api')||'').replace(/\/+$/,'')}catch(e){}
+if(API){try{localStorage.setItem('kd_api',API)}catch(e){}}
+const SID=(()=>{try{let s=sessionStorage.getItem('kd_sid');if(!s){s=Math.random().toString(36).slice(2)+Date.now().toString(36);sessionStorage.setItem('kd_sid',s)}return s}catch(e){return Math.random().toString(36).slice(2)}})();
+async function call(path,body){const r=await fetch(API+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-Sid':SID},body:body===undefined?undefined:JSON.stringify(body)});
+  if(!r.ok){let m='';try{m=(await r.json()).error||''}catch(e){}throw new Error(m||('server '+r.status))}return r.json()}
+const cfgOut=()=>({temp:CFG.temp,fwdHigh:CFG.fwdHigh,revGood:CFG.revGood,revFair:CFG.revFair,gprsRepeat:CFG.gprsRepeat,gprsMin:CFG.gprsMin,gprsShowCount:CFG.gprsShowCount});
+const down=e=>'server not reachable — the laptop must be on with the KAVACH server running ('+(e&&e.message||e)+')';
+function clearAll(){for(const k in S){S[k].rows=[];S[k].sheets=new Map();S[k].view=null;S[k].custom=null;S[k].locos=[];S[k].loco=''}}
+function setStations(list){STL=new Map();for(const x of list||[])STL.set(+x.id,x.label)}
+function dbShow(name,info){DBN=name;DBINFO=info||'';$('dbname').textContent='Database: '+name;$('dbname').title=DBINFO}
+async function connect(){status('Connecting to the server…');
+  try{const c=await call('/api/config');$('apiUrl').style.display='none';
+    $('dbSel').innerHTML='<option value="">Database…</option>'+c.dbs.map(n=>`<option>${esc(n)}</option>`).join('');
+    $('rootSel').innerHTML='<option value="">Log folder…</option>'+c.roots.map(n=>`<option>${esc(n)}</option>`).join('');
+    if(c.roots.length===1&&!c.root){$('rootSel').value=c.roots[0]}
+    if(c.db){$('dbSel').value=c.db;const r=await call('/api/db',{name:c.db});setStations(r.stations);DBSET=true;dbShow(c.db,r.info)}
+    if(c.root){$('rootSel').value=c.root;idx=c.files;afterIndex(c.root)}
+    else if(c.roots.length===1)await loadIndex();
+    if(!c.db&&c.dbs.length===1){$('dbSel').value=c.dbs[0];await loadDbName(c.dbs[0])}
+    status(DBSET&&idx.length?'Ready. Pick the date range, a report tab and press Generate.':'Choose the section database and the log folder to begin.')}
+  catch(e){status(down(e));$('apiUrl').style.display='';$('apiUrl').value=API}}
+async function loadDbName(name){status('Loading database on the server…');
+  try{const r=await call('/api/db',{name});setStations(r.stations);DBSET=true;dbShow(name,r.info);clearAll();fillStations();render();drawTabs();status('Database loaded: '+r.info+'. Press Generate to apply it.')}
+  catch(e){status('Could not load database: '+e.message)}}
+async function uploadDb(f){status('Sending database to the server…');
+  try{const r=await fetch(API+'/api/db/upload?name='+encodeURIComponent(f.name),{method:'POST',headers:{'X-Sid':SID},body:await f.arrayBuffer()});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
+    setStations(j.stations);DBSET=true;dbShow(f.name,j.info);clearAll();fillStations();render();drawTabs();status('Database loaded: '+j.info+'. Press Generate to apply it.')}
+  catch(e){status('Could not load database: '+e.message)}}
+async function loadIndex(){const n=$('rootSel').value;if(!n){status('Pick the log folder.');return}status('Scanning the log folder on the server…');
+  try{const r=await call('/api/index',{root:n});idx=r.files;if(!idx.length){status('No .bin files found in that folder.');return}afterIndex(r.root)}
+  catch(e){status(e.message)}}
+function fillStations(extra){const keep=$('stn').value;if(extra)for(const x of extra)if(!STL.has(+x.id))STL.set(+x.id,x.label);
+  const opts=[...STL.keys()].sort((a,b)=>a-b).map(id=>`<option value="${id}">${esc(STL.get(id))} (${id})</option>`).join('');
+  $('stn').innerHTML='<option value="">'+(tab.id==='inps'?'Select station…':'All')+'</option>'+opts;$('stn').value=keep;const gk=$('gstn').value;$('gstn').innerHTML=opts||'<option value="">-</option>';if(gk)$('gstn').value=gk}
+function applyPayload(t,st,r,fresh){const rows=r.rows||st.rows,sheets=new Map();
+  for(const s of r.sheets)sheets.set(s.n,s.i?s.i.map(k=>rows[k]):s.r);
+  const cu={};for(const [n,c] of Object.entries(r.customs||{})){const {title,...rest}=c.xl;cu[n]=mkSheet(c.cols,title,rest)}
+  st.rows=rows;st.sheets=sheets;st.custom=Object.keys(cu).length?cu:null;
+  if(r.opsum){st.custom={'All':OPC_AV,'Availability Report':OPC_SM,'Operational Availability':OPC_AV,'Mode Transitions & Failures':OPC_FL}}
+  if(fresh||!(sheets.has(st.sheet)||st.sheet==='All'))st.sheet=r.sheet;
+  st.page=1;st.cols=null;st.view=null;st.dist=null;if(fresh){st.colf={};st.sort={}}}
+function deriveFor(t){const st=S[t.id];if(!st.rows.length)return Promise.resolve();
+  return call('/api/derive',{tab:t.id,cfg:cfgOut(),fn:FN}).then(r=>{if(r&&!r.none)applyPayload(t,st,r,false)}).catch(e=>status(down(e)))}
+function generate(t=tab){
+  if(!idx.length){status('Select the log folder first.');return Promise.resolve()}
+  if(!DBSET){status('Load the section database (.mdb) first.');return Promise.resolve()}
+  if(t.id==='inps'&&!$('stn').value){status('Select a station first - relay names belong to one station.');return Promise.resolve()}
+  const o=snap(t);
+  return enqueue(t,async()=>{const st=S[t.id];jset(t,'starting…');
+    const poll=setInterval(async()=>{try{const p=await call('/api/progress');if(p.text)jset(t,p.text)}catch(e){}},700);
+    let r;try{r=await call('/api/generate',{tab:t.id,from:o.from,to:o.to,stn:o.stn,cfg:cfgOut(),fn:FN})}catch(e){clearInterval(poll);jset(t,down(e),true);return}
+    clearInterval(poll);
+    if(r.error){jset(t,r.error,true);return}
+    if(r.keep){jset(t,r.msg,true);return}
+    applyPayload(t,st,r,true);
+    if(t.view){st.locos=locoList(st.rows);if(st.loco&&!st.locos.includes(st.loco))st.loco='';applyOrder(st)}
+    fillStations(r.stations);jset(t,r.msg,true);
+    if(tab===t)syncView();render()})}
+
+/* ---------- tabs ---------- */
+function drawTabs(){$('tabs').innerHTML='';TABS.forEach(t=>{const b=document.createElement('button');b.textContent=t.name;b.className=t===tab?'on':'';
+  const n=idx.length&&!t.graph?neededFiles(t).length:0;if(n){const s=document.createElement('small');s.textContent=n+(n>1?' files':' file');b.appendChild(s)}
+  b.onclick=()=>pick(t);$('tabs').appendChild(b)})}
+function pick(t){tab=t;drawTabs();$('stnLbl').textContent=t.id==='flt'?'Station Code':t.id==='inps'?'Station':'Kavach Id/Code';$('pr').style.display=t.graph?'none':'block';$('pg').style.display=t.graph?'block':'none';
+  if(!t.graph){syncView();$('relayCnt').style.display=$('saveFail').style.display=t.id=='inps'?'inline-block':'none';fillStations();render()}else fillStations()}
+/* ---------- generate ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ROWCAP=2500000;
+const snap=t=>({from:nrm($('from').value),to:nrm($('to').value),stn:$('stn').value,radio:''}); // filters as they are when the button is pressed
+/* Reports run one after another and are never cancelled: pressing Generate on another tab while one is busy queues it. */
+const JM=new Map();let JQ=Promise.resolve();
+function jset(t,txt,done){JM.set(t.id,{txt:t.name+': '+txt,done:!!done});status([...JM.values()].map(x=>x.txt).join('   |   '))}
+function enqueue(t,fn){const cur=JM.get(t.id);if(cur&&!cur.done){status(t.name+' is still being generated — it will finish by itself; run it again after that.');return JQ}
+  jset(t,'queued…');
+  JQ=JQ.then(async()=>{try{await fn()}catch(e){console.error(e);jset(t,'stopped — '+((e&&e.message)||e),true)}
+    if([...JM.values()].every(x=>x.done))JM.clear()});
+  return JQ}
+/* station wise / loco wise ordering (signal + loco position reports) */
+const lkey=r=>r[10]===''||r[10]===undefined?Infinity:+r[10];
+const cmpT=(a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]<b[1]?-1:a[1]>b[1]?1:0;
+function applyOrder(st){const by=st.viewBy==='loco'?(a,b)=>{const x=lkey(a),y=lkey(b);return x===y?cmpT(a,b):(x<y?-1:1)}:(a,b)=>a[3]-b[3]||cmpT(a,b);
+  st.rows.sort(by);for(const a of st.sheets.values())a.sort(by);st.cols=null;st.view=null}
+function locoList(rows){const m=new Set();for(const r of rows)if(r[10])m.add(r[10]);return [...m].sort((a,b)=>a-b)}
+function syncView(){const t=tab,st=S[t.id];$('viewW').style.display=t.view&&!t.merge?'inline-flex':'none';
+  $('locoW').style.display=t.view&&st.viewBy==='loco'?'inline-flex':'none';if(!t.view)return;
+  $('viewBy').value=st.viewBy;$('locoSel').innerHTML='<option value="">All ('+st.locos.length+')</option>'+st.locos.map(l=>`<option value="${l}">${l}</option>`).join('');$('locoSel').value=st.loco}
+/* ---------- OP Summary (port of the Operational Summary report: availability per trail + mode / brake failures) ---------- */
+const OP_AV_COLS=['Loco Id','Direction','Station','Start/End Abs Loc','Start/End Time','Down Time','Down Distance','Net Trail Duration','Net Trail Distance','% Op Availability (Time)','% Op Availability (Distance)'];
+const OP_FL_COLS=['Type','Date','Loco Id','Direction','Mode change','Mode Change/End Time','Duration (s)','Station','From/To Abs Loc','RFID','TIN'];
+const OP_SM_COLS=['Date','Train No','Loco ID','Direction','From','Start Time','Start Chainage','To','End Time','End Chainage','Total distance traveled','Run Duration','Down time','Down distance in Meter','Operational Availability as per time','Operational Availability as per Distance','Mode change STATION','Mode change TIME','Mode change Abs. Location','Type of Brake','Brake intervention Abs. Location'];
+const OPC_SM={cols:OP_SM_COLS,chk:true,cells:r=>JSON.parse(r[8])},OPC_AV={cols:OP_AV_COLS,cells:r=>JSON.parse(r[8])},OPC_FL={cols:OP_FL_COLS,cells:r=>JSON.parse(r[8])};
+const opSty=(c,v)=>{if(String(c).indexOf('% Op Availability')!==0&&String(c).indexOf('Operational Availability as per')!==0)return'';const p=parseFloat(v)||0;return ' style="font-weight:700;color:var('+(p>=95?'--ok':p>=80?'--warn':'--bad')+')"'};
+/* ---------- Station Health hourly report + GPRS Active Faults / Fault Msg Count (ported from the Kavach Report Generator) ---------- */
+const UIC={pink:'rgba(255,45,120,.30)',yellow:'rgba(251,191,36,.30)',bf:'rgba(251,191,36,.18)',t1:'rgba(255,230,153,.35)',t2:'rgba(244,177,131,.42)',t3:'rgba(255,124,128,.45)'};
+const XLC={pink:'FFF4CCCC',yellow:'FFFFD966',t1:'FFFFE699',t2:'FFF4B183',t3:'FFFF7C80'};
+const P=r=>r._p||(r._p=JSON.parse(r[8]));
+const mkSheet=(cols,title,extra)=>({cols,cells:r=>P(r).c,sty:(r,i)=>{const s=(P(r).s||[])[i];return s&&UIC[s]?' style="background:'+UIC[s]+'"':''},xl:Object.assign({title},extra||{})});
+const cellSty=(st,r,cols,i,v)=>{const cu=st.custom&&st.custom[st.sheet];return cu&&cu.sty?cu.sty(r,i,v):opSty(cols[i],v)};
+/* styled Excel (title bar, coloured cells) for the Station Health and GPRS report sheets */
+async function exportStyled(st,t,name,rows){
+  const cu=st.custom[name],cols=cu.cols,hid=st.hidden[name]||{},drop=new Set(cu.xl.drop||[]);
+  const vis=cols.map((c,i)=>i).filter(i=>!hid[cols[i]]&&!drop.has(cols[i])),head=vis.map(i=>cols[i]);
+  const thin={style:'thin',color:{argb:'FF000000'}},border={top:thin,left:thin,bottom:thin,right:thin};
+  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet(name.slice(0,31).replace(/[\\\/\?\*\[\]:]/g,'_')||'Report');
+  ws.addRow([cu.xl.title]);if(head.length>1)ws.mergeCells(1,1,1,head.length);
+  const tc=ws.getCell(1,1);tc.font={name:'Arial',size:18,bold:true,color:{argb:'FF000000'}};tc.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFD966'}};tc.alignment={vertical:'middle',horizontal:'center'};tc.border=border;ws.getRow(1).height=32;
+  const hr=ws.addRow(head);hr.height=head.some(h=>h.length>14)?50:26;
+  hr.eachCell(c=>{c.font={name:'Arial',size:11,bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF2F5597'}};c.alignment={vertical:'middle',horizontal:'center',wrapText:true};c.border=border});
+  for(const r of rows){const p=P(r),xr=ws.addRow(vis.map(i=>p.c[i]===undefined?'':p.c[i]));
+    xr.eachCell({includeEmpty:true},(c,k)=>{c.font={name:'Arial',size:10};c.alignment={vertical:'middle',horizontal:'center',wrapText:true};c.border=border;const s=(p.s||[])[vis[k-1]];if(s&&XLC[s])c.fill={type:'pattern',pattern:'solid',fgColor:{argb:XLC[s]}}});xr.height=20}
+  head.forEach((h,i)=>{let w=14;if(h==='Station')w=13;else if(h==='Date')w=13;else if(h==='Hour'||h==='Time'||h==='Count'||h==='S.No')w=10;else if(h==='Current Running Key Date')w=24;else if(h==='Current Running Key')w=18;
+    else if(h==='Fault Msg'||h==='Fault Code'){const m=rows.reduce((a,r)=>Math.max(a,String(P(r).c[cols.indexOf(h)]||'').length),h.length);w=Math.min(44,Math.max(18,m+4))}ws.getColumn(i+1).width=w});
+  ws.views=[{state:'frozen',ySplit:2}];
+  const buf=await wb.xlsx.writeBuffer();dl(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),safeName(cu.xl.title)+'.xlsx');
+  status('Saved '+rows.length.toLocaleString()+' rows (styled .xlsx) - '+cu.xl.title)}
+/* ---------- columns / cells ---------- */
+const FLT_COLS=['Date','Time','Station','NMS Id','System Ver','Pkt Type','Firm','Module','Fault Type','Fault Msg','CRC'];
+const HLT_COLS=['Date','Time','Station','Seq Num','NMS Id','System Ver','Pkt Type','Firm','Firm Specific','Event Name','Event Info','CRC'];
+const LEAD=['Date','Time','Station','Seq Num','NMS Id','System Ver'];
+const INT_COLS=['Date','Time','Station','Relay Name','Status','Is Image'];
+function colsOfSheet(st,t,name){
+  if(st.custom&&st.custom[name])return st.custom[name].cols;
+  if(t.id==='flt')return FLT_COLS;
+  if(t.id==='health')return HLT_COLS;
+  if(st.custom&&st.custom[name])return st.custom[name].cols;
+  if(t.id==='inps')return INT_COLS;
+  const all=name==='All',keys=[],seen=new Set();let val=false,det=false;
+  const lists=all?[...st.sheets.entries()].sort((a,b)=>b[1].length-a[1].length).map(x=>[x[1],300]):[[st.sheets.get(name)||[],800]];
+  for(const [rs,n] of lists)for(let i=0;i<Math.min(rs.length,n);i++){const {p,rest}=parseInfo(rs[i][8]);if(!p.length)val=true;else if(rest)det=true;for(const [k] of p)if(!seen.has(k)){seen.add(k);keys.push(k)}}
+  const cols=[...LEAD];if(t.radio)cols.push('Actv Rad');if(all)cols.push('Report');if(val)cols.push('Value');cols.push(...keys);if(det)cols.push('Details');if(!seen.has('CRC'))cols.push('CRC');return cols}
+function colsFor(st,t=tab){return st.cols||(st.cols=colsOfSheet(st,t,st.sheet))}
+function cellsOf(st,r,cols,t=tab,name=st.sheet){
+  if(st.custom&&st.custom[name])return st.custom[name].cells(r);
+  if(t.id==='flt'){const {p,rest}=parseInfo(r[8]),m={};for(const [k,v] of p)m[k]=v;return [r[0],r[1],r[2],r[5],r[6],m['Pkt Type']||'Kavach Faults',m['Firm']||'-',m['Module']||'',m['Fault Type']||'',(m['Fault Msg']||'')+(rest?'; '+rest:''),r[9]]}
+  if(t.id==='health'){const {p}=parseInfo(r[8]),m={};for(const [k,v] of p)m[k]=v;return [r[0],r[1],r[2],r[4],r[5],r[6],'Station Health',m['Firm']||'-',m['Firm Specific']||'No',sheetName(r,t),m['Event Info']||'',r[9]]}
+  if(st.custom&&st.custom[name])return st.custom[name].cells(r);
+  if(t.id==='inps'){const {p}=parseInfo(r[8]),m={};for(const [k,v] of p)m[k]=v;return [r[0],r[1],r[2],m['Relay Name']||'',m['Status']||'',m['Is Image']||'']}
+  const o=[r[0],r[1],r[2],r[4],r[5],r[6]];if(t.radio)o.push(radioOf(r[7]));if(name==='All')o.push(String(r[7]).replace(/ · (Radio|Ethernet) \d/,''));
+  const {p,rest}=parseInfo(r[8]),m={};for(const [k,v] of p)m[k]=v;
+  for(let i=o.length;i<cols.length;i++){const c=cols[i];o.push(c==='Value'?(p.length?'':r[8]):c==='Details'?(p.length?rest:''):c==='CRC'&&m['CRC']===undefined?r[9]:(m[c]===undefined?'':m[c]))}return o}
+/* ---------- render ---------- */
+/* ---------- column filter popup (like the desktop grid: Select All / Select None, search, Ok / Cancel) ---------- */
+const FUN='<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg>';
+let POP=null;
+function closePop(){if(POP){POP.remove();POP=null}}
+function distinctOf(st,col){const key=st.sheet+'|'+col;st.dist=st.dist||{};if(st.dist[key])return st.dist[key];
+  const all=st.sheet==='All'?st.rows:(st.sheets.get(st.sheet)||[]),cols=colsFor(st),m=new Set();
+  for(const r of all)m.add(String(cellsOf(st,r,cols)[col]));
+  return st.dist[key]=[...m].sort((a,b)=>{const x=+a,y=+b;return(a!==''&&b!==''&&!isNaN(x)&&!isNaN(y))?x-y:a.localeCompare(b)})}
+function openFilter(col,btn){closePop();const st=S[tab.id];status('Reading column values…');
+  setTimeout(()=>{const vals=distinctOf(st,col),work=new Set(st.colf[col]||vals);let q='';
+    const pop=document.createElement('div');pop.className='fpop';
+    pop.innerHTML='<div class="fr1 fsort"><a data-a="asc">\u25B2 Sort A \u2192 Z</a><a data-a="desc">\u25BC Sort Z \u2192 A</a><a data-a="nosort">Clear sort</a></div><div class="fr1"><a data-a="all">Select All</a><a data-a="none">Select None</a></div><div class="fsr"><svg viewBox="0 0 16 16" width="14" height="14"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="1.8"/></svg><input type="search" placeholder="search"></div><div class="fl"></div><div class="fn2"></div><div class="fr2"><a data-a="ok">Ok</a><a data-a="cancel">Cancel</a></div>';
+    document.body.appendChild(pop);POP=pop;const rc=btn.getBoundingClientRect();pop.style.left=Math.max(6,Math.min(rc.left,innerWidth-pop.offsetWidth-8))+'px';pop.style.top=Math.min(rc.bottom+4,Math.max(6,innerHeight-pop.offsetHeight-8))+'px';
+    const list=pop.querySelector('.fl'),note=pop.querySelector('.fn2');let shown=[];
+    const draw=()=>{const ql=q.toLowerCase();const m=vals.filter(v=>!ql||v.toLowerCase().includes(ql));shown=m.slice(0,400);
+      list.innerHTML=shown.map((v,i)=>`<label><input type="checkbox" data-i="${i}" ${work.has(v)?'checked':''}> ${esc(v===''?'(blank)':v)}</label>`).join('');
+      note.textContent=m.length>shown.length?'Showing '+shown.length+' of '+m.length.toLocaleString()+' - type to narrow':(vals.length.toLocaleString()+' values')};
+    draw();status('');
+    list.onchange=e=>{const i=e.target.dataset.i;if(i===undefined)return;const v=shown[+i];if(e.target.checked)work.add(v);else work.delete(v)};
+    pop.querySelector('input[type=search]').oninput=e=>{q=e.target.value;draw()};
+    pop.addEventListener('click',e=>{const a=e.target.dataset&&e.target.dataset.a;if(!a)return;
+      if(a==='all'||a==='none'){const ql=q.toLowerCase();for(const v of vals)if(!ql||v.toLowerCase().includes(ql)){if(a==='all')work.add(v);else work.delete(v)}draw()}
+      else if(a==='asc'||a==='desc'){(st.sort||(st.sort={}))[st.sheet]={col,dir:a};st.page=1;render()}
+      else if(a==='nosort'){if(st.sort)delete st.sort[st.sheet];st.page=1;render()}
+      else if(a==='cancel')closePop();
+      else if(a==='ok'){if(work.size===vals.length)delete st.colf[col];else st.colf[col]=new Set(work);st.page=1;render()}});
+    pop.querySelector('input[type=search]').focus()},20)}
+document.addEventListener('mousedown',e=>{if(POP&&!POP.contains(e.target)&&!(e.target.closest&&e.target.closest('.fb')))closePop()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePop()});
+function viewRows(st,cols,t=tab){const all=st.sheet==='All'?st.rows:(st.sheets.get(st.sheet)||[]);
+  const q=$('q').value.trim().toLowerCase();const cf=Object.entries(st.colf).filter(([,v])=>v);const lf=t.view&&st.viewBy==='loco'?st.loco:'';
+  const sk=st.sort&&st.sort[st.sheet];
+  if(!q&&!cf.length&&!lf)return sk?sortRows(st,all.slice(),cols,t,sk):all;
+  const out=[];for(const r of all){if(lf&&r[10]!==lf)continue;if(q&&!(r[8]+' '+r[7]).toLowerCase().includes(q))continue;
+    if(cf.length){const c=cellsOf(st,r,cols,t);let ok=true;for(const [i,v] of cf)if(!v.has(String(c[i]))){ok=false;break}if(!ok)continue}out.push(r)}return sk?sortRows(st,out,cols,t,sk):out}
+function sortRows(st,rows,cols,t,sk){const dk=v=>{let m=/^(\d{2})\/(\d{2})\/(\d{2})(.*)$/.exec(v);return m?m[3]+m[2]+m[1]+m[4]:v},num=v=>/^-?\d+(\.\d+)?%?$/.test(v)?parseFloat(v):NaN;
+  const ks=rows.map(r=>{const v=String(cellsOf(st,r,cols,t)[sk.col]==null?'':cellsOf(st,r,cols,t)[sk.col]).trim();return{r,v:dk(v),n:num(v)}}),d=sk.dir==='desc'?-1:1;
+  ks.sort((a,b)=>{let c;if(!isNaN(a.n)&&!isNaN(b.n))c=a.n-b.n;else if(a.v===''||b.v==='')c=a.v===b.v?0:(a.v===''?1:-1)*d;else c=a.v.localeCompare(b.v,undefined,{numeric:true});return c*d});
+  return ks.map(k=>k.r)}
+function saveCfg(){try{localStorage.setItem('kd_cfg',JSON.stringify(CFG))}catch(e){}}
+function syncGprs(){const st=S[tab.id],on=tab.id==='flt'&&st.sheet==='Fault Msg Count';$('gprsCtl').style.display=on?'inline-flex':'none';if(on){$('gMin').value=CFG.gprsMin;$('gCnt').textContent='Count Col: '+(CFG.gprsShowCount?'ON':'OFF');$('gCnt').className=CFG.gprsShowCount?'p':''}}
+function render(){const st=S[tab.id];if(tab.graph)return;closePop();syncGprs();SEL=null;
+  const has=st.rows.length>0;
+  {const opt=(k,v)=>`<option value="${esc(k)}">${esc(k)} (${v.toLocaleString()})</option>`;
+   $('sheetSel').innerHTML=!has?'<option>-</option>':tab.id==='health'?[...st.sheets.entries()].map(([k,v])=>opt(k,v.length)).join('')+opt('All',st.rows.length):'<option value="All">All ('+st.rows.length.toLocaleString()+')</option>'+[...st.sheets.entries()].sort((a,b)=>b[1].length-a[1].length).map(([k,v])=>opt(k,v.length)).join('')}
+  if(has)$('sheetSel').value=st.sheet;
+  if(!has){$('hd').innerHTML='';$('bd').innerHTML='';$('empty').style.display='block';$('empty').textContent=idx.length?'Press Generate to build the '+tab.name+' report.':'Select the log folder (KAVACH_NMS_LOG) and the section database to begin.';
+    $('pinfo').textContent='';$('range').textContent='- To -';$('pgNo').value=1;$('pgTot').textContent='-';return}
+  $('empty').style.display='none';const cols=colsFor(st);const view=viewRows(st,cols);st.view=view;
+  const per=CFG.rows,pages=Math.max(1,Math.ceil(view.length/per));if(st.page>pages)st.page=pages;
+  const a=(st.page-1)*per,pr=view.slice(a,a+per),hid=st.hidden[st.sheet]||{};
+  const vis=cols.map((c,i)=>i).filter(i=>!hid[cols[i]]);
+  const cuS=st.custom&&st.custom[st.sheet],ckOn=!!(cuS&&cuS.chk),CK=st.chk||(st.chk=new Set());PAGE=pr;
+  $('hd').innerHTML='<tr>'+(ckOn?'<th class="ck"><input type="checkbox" id="rkAll" title="Select / unselect every row of this report"'+(view.length&&view.every(r=>CK.has(r))?' checked':'')+'></th>':'')+vis.map((i,n)=>`<th class="${n<CFG.freeze?'fz':''}"><span>${esc(cols[i])}${(st.sort&&st.sort[st.sheet]&&st.sort[st.sheet].col===i)?(st.sort[st.sheet].dir==='desc'?' \u25BC':' \u25B2'):''}</span><button class="fb${st.colf[i]?' on':''}" data-c="${i}" title="Filter">${FUN}</button></th>`).join('')+'</tr>';
+  let h='';const kf=tab.view?(st.viewBy==='loco'?r=>r[10]:r=>r[3]):null;let prev=a>0?view[a-1]:null;
+  let pi=0;for(const r of pr){const c=cellsOf(st,r,cols);h+='<tr'+(kf&&prev&&kf(prev)!==kf(r)?' class="grp"':'')+'>'+(ckOn?'<td class="ck"><input type="checkbox" class="rk" data-i="'+(pi++)+'"'+(CK.has(r)?' checked':'')+'></td>':'')+vis.map((i,n)=>`<td class="${n<CFG.freeze?'fz':''}"${cellSty(st,r,cols,i,c[i])}>${esc(c[i])}</td>`).join('')+'</tr>';prev=r}
+  $('bd').innerHTML=h;
+  $('pgNo').value=st.page;$('pgNo').max=pages;$('pgTot').textContent=pages.toLocaleString();
+  $('pinfo').textContent=view.length.toLocaleString()+' rows'+(view.length!==(st.sheet==='All'?st.rows:st.sheets.get(st.sheet)||[]).length?' (filtered)':'')+' · showing '+(view.length?a+1:0).toLocaleString()+'–'+(a+pr.length).toLocaleString();
+  $('range').textContent=pr.length?pr[0][0]+' '+pr[0][1]+'  To  '+pr[pr.length-1][0]+' '+pr[pr.length-1][1]:'- To -';
+  document.querySelectorAll('#hd .fb').forEach(b=>{b.onclick=e=>{e.stopPropagation();openFilter(+b.dataset.c,b)}})}
+/* ---------- cell selection + copy ---------- */
+var SEL=null,selOn=false,PAGE=[];
+function selPaint(){const rows=$('bd').rows;let r0=-1,r1=-1,c0=-1,c1=-1;if(SEL){r0=Math.min(SEL.a.r,SEL.b.r);r1=Math.max(SEL.a.r,SEL.b.r);c0=Math.min(SEL.a.c,SEL.b.c);c1=Math.max(SEL.a.c,SEL.b.c)}
+  for(let r=0;r<rows.length;r++){const cs=rows[r].cells;for(let c=0;c<cs.length;c++)if(!cs[c].classList.contains('ck'))cs[c].classList.toggle('sel',r>=r0&&r<=r1&&c>=c0&&c<=c1)}}
+const tdAt=e=>{const td=e.target.closest&&e.target.closest('#bd td:not(.ck)');return td?{r:td.parentNode.sectionRowIndex,c:td.cellIndex}:null};
+const tsv=v=>String(v==null?'':v).replace(/[\t\r\n]+/g,' ');
+function selText(){if(!SEL)return'';const rows=$('bd').rows,r0=Math.min(SEL.a.r,SEL.b.r),r1=Math.max(SEL.a.r,SEL.b.r),c0=Math.min(SEL.a.c,SEL.b.c),c1=Math.max(SEL.a.c,SEL.b.c),o=[];
+  for(let r=r0;r<=r1&&r<rows.length;r++){const l=[];for(let c=c0;c<=c1&&c<rows[r].cells.length;c++)if(!rows[r].cells[c].classList.contains('ck'))l.push(tsv(rows[r].cells[c].textContent));o.push(l.join('\t'))}return o.join('\r\n')}
+async function copyTxt(txt,msg){let ok=false;try{await navigator.clipboard.writeText(txt);ok=true}catch(e){}
+  if(!ok){try{const ta=document.createElement('textarea');ta.value=txt;ta.style.cssText='position:fixed;left:-9999px;top:0';document.body.appendChild(ta);ta.select();ok=document.execCommand('copy');ta.remove()}catch(e){}}
+  status(ok?msg:'Copy was blocked by the browser — select the cells and press Ctrl+C.')}
+$('bd').addEventListener('mousedown',e=>{if(e.button)return;const p=tdAt(e);if(!p)return;if(e.shiftKey&&SEL)SEL.b=p;else SEL={a:p,b:p};selOn=true;selPaint();e.preventDefault()});
+$('bd').addEventListener('mouseover',e=>{if(!selOn||!SEL)return;const p=tdAt(e);if(p&&(p.r!==SEL.b.r||p.c!==SEL.b.c)){SEL.b=p;selPaint()}});
+document.addEventListener('mouseup',()=>{selOn=false});
+$('bd').addEventListener('dblclick',e=>{const p=tdAt(e);if(!p)return;SEL={a:{r:p.r,c:0},b:{r:p.r,c:$('bd').rows[p.r].cells.length-1}};selPaint()});
+$('hd').addEventListener('click',e=>{if(e.target.closest('.fb'))return;const th=e.target.closest('th:not(.ck)');const n=$('bd').rows.length;if(!th||!n)return;SEL={a:{r:0,c:th.cellIndex},b:{r:n-1,c:th.cellIndex}};selPaint()});
+document.addEventListener('copy',e=>{const a=document.activeElement;if(!SEL||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))return;e.clipboardData.setData('text/plain',selText());e.preventDefault()});
+document.addEventListener('keydown',e=>{const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;const n=$('bd').rows.length;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&n){SEL={a:{r:0,c:0},b:{r:n-1,c:$('bd').rows[0].cells.length-1}};selPaint();e.preventDefault()}
+  else if(e.key==='Escape'&&SEL){SEL=null;selPaint()}});
+$('bd').addEventListener('change',e=>{const t=e.target;if(!t.classList||!t.classList.contains('rk'))return;const CK=S[tab.id].chk,r=PAGE[+t.dataset.i];if(!r)return;t.checked?CK.add(r):CK.delete(r);ckInfo()});
+$('hd').addEventListener('change',e=>{if(e.target.id!=='rkAll')return;const st=S[tab.id],CK=st.chk;for(const r of st.view||[])e.target.checked?CK.add(r):CK.delete(r);render()});
+function ckInfo(){const st=S[tab.id],n=st.chk?[...st.view||[]].filter(r=>st.chk.has(r)).length:0;status(n+' row(s) checked');const a=$('rkAll');if(a)a.checked=!!(st.view&&st.view.length&&n===st.view.length)}
+$('bCopyChk').onclick=()=>{const st=S[tab.id];if(!st||!st.view||!st.chk){status('Tick the check boxes of the rows first.');return}
+  const rows=st.view.filter(r=>st.chk.has(r));if(!rows.length){status('No rows are checked — tick the check box of each row to copy.');return}
+  const cols=colsFor(st),hid=st.hidden[st.sheet]||{},vis=cols.map((c,i)=>i).filter(i=>!hid[cols[i]]),o=[vis.map(i=>tsv(cols[i])).join('\t')];
+  for(const r of rows){const c=cellsOf(st,r,cols);o.push(vis.map(i=>tsv(c[i])).join('\t'))}
+  copyTxt(o.join('\r\n'),'Copied '+rows.length.toLocaleString()+' checked row(s) with headers.')};
+$('bCopy').onclick=()=>{if(!SEL){status('Select cells first: drag, Shift+click, double-click a row, or click a column title.');return}
+  const t=selText(),rows=t?t.split('\r\n').length:0;copyTxt(t,'Copied '+rows.toLocaleString()+' row(s) of selected cells.')};
+$('bCopyAll').onclick=()=>{const st=S[tab.id];if(!st||!st.rows.length||!st.view){status('Nothing to copy — generate a report first.');return}
+  const cols=colsFor(st),hid=st.hidden[st.sheet]||{},vis=cols.map((c,i)=>i).filter(i=>!hid[cols[i]]),o=[vis.map(i=>tsv(cols[i])).join('\t')];
+  for(const r of st.view){const c=cellsOf(st,r,cols);o.push(vis.map(i=>tsv(c[i])).join('\t'))}
+  copyTxt(o.join('\r\n'),'Copied '+st.view.length.toLocaleString()+' row(s) with headers.')};
+/* ---------- export ---------- */
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+const XLMAX=200000;
+const safeName=v=>String(v).replace(/[^\w\- ]+/g,'_');
+const viewTag=(st,t)=>t.view?(st.viewBy==='loco'?'_LocoWise'+(st.loco?'_'+st.loco:''):'_StationWise'):'';
+function xlName(n,used){const b=String(n).replace(/[\\\/\?\*\[\]:]/g,'_').trim().slice(0,31)||'Report';let k=b,i=1;while(used.has(k.toLowerCase())){const x='~'+(++i);k=b.slice(0,31-x.length)+x}used.add(k.toLowerCase());return k}
+function tableOf(st,t,name,rows){const cols=colsOfSheet(st,t,name),hid=st.hidden[name]||{},vis=cols.map((c,i)=>i).filter(i=>!hid[cols[i]]);
+  const head=vis.map(i=>cols[i]),data=new Array(rows.length);for(let k=0;k<rows.length;k++){const c=cellsOf(st,rows[k],cols,t,name);data[k]=vis.map(i=>c[i])}return {head,data}}
+function csvOf(head,data){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';const parts=['\ufeff'+head.map(q).join(',')];for(let i=0;i<data.length;i+=5000)parts.push(data.slice(i,i+5000).map(r=>r.map(q).join(',')).join('\r\n'));return parts.join('\r\n')}
+const zT=(()=>{const T=new Uint32Array(256);for(let i=0;i<256;i++){let c=i;for(let k=0;k<8;k++)c=c&1?(c>>>1)^0xEDB88320:c>>>1;T[i]=c>>>0}return T})();
+function zcrc(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=zT[(c^u[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+function zipStore(files){const enc=new TextEncoder(),out=[],cen=[];let off=0;const u16=n=>[n&255,(n>>8)&255],u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>>24)&255];
+  const d=new Date(),tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const f of files){const nm=enc.encode(f.name),c=zcrc(f.data),n=f.data.length;
+    const h=new Uint8Array([0x50,0x4b,3,4,20,0,0,8,0,0,...u16(tm),...u16(dt),...u32(c),...u32(n),...u32(n),...u16(nm.length),0,0]);out.push(h,nm,f.data);
+    cen.push(new Uint8Array([0x50,0x4b,1,2,20,0,20,0,0,8,0,0,...u16(tm),...u16(dt),...u32(c),...u32(n),...u32(n),...u16(nm.length),0,0,0,0,0,0,0,0,0,0,0,0,...u32(off)]),nm);off+=h.length+nm.length+n}
+  let cs=0;for(const x of cen)cs+=x.length;
+  return new Blob([...out,...cen,new Uint8Array([0x50,0x4b,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(cs),...u32(off),0,0])],{type:'application/zip'})}
+const xlsxBlob=wb=>new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/octet-stream'});
+/* Save: every row of the report shown (all pages, current filters) in ONE sheet */
+function exportSheet(st,t=tab){const rows=st.view;if(!rows||!rows.length){status('Nothing to save.');return}
+  {const cu=st.custom&&st.custom[st.sheet];if(cu&&cu.xl&&typeof ExcelJS!=='undefined'){exportStyled(st,t,st.sheet,rows).catch(e=>{console.error(e);status('Styled export failed: '+e.message)});return}}
+  const nm=st.sheet==='All'?'All':st.sheet,{head,data}=tableOf(st,t,st.sheet,rows),base=safeName(CFG.saveTitle||t.name)+'_'+safeName(nm)+viewTag(st,t);
+  if(typeof XLSX!=='undefined'&&data.length<=XLMAX){try{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([head,...data]),xlName(nm,new Set()));
+    dl(xlsxBlob(wb),base+'.xlsx');status('Saved '+data.length.toLocaleString()+' rows (all pages, one sheet) — '+base+'.xlsx');return}catch(e){console.error(e)}}
+  dl(new Blob([csvOf(head,data)],{type:'text/csv'}),base+'.csv');status('Saved '+data.length.toLocaleString()+' rows (all pages, one sheet) — '+base+'.csv'+(typeof XLSX==='undefined'?'':' (too many rows for .xlsx)'))}
+/* Save All: every report (sheet) of this tab, one worksheet each, in one file */
+async function exportAll(st,t=tab){const names=[...st.sheets.entries()].sort((a,b)=>b[1].length-a[1].length);if(!names.length){status('Nothing to save.');return}
+  const total=names.reduce((n,x)=>n+x[1].length,0),base=safeName(CFG.saveTitle||t.name)+'_AllReports'+viewTag(st,t);
+  if(typeof XLSX!=='undefined'&&total<=XLMAX){try{const wb=XLSX.utils.book_new(),used=new Set();
+    for(const [nm,rows] of names){const {head,data}=tableOf(st,t,nm,rows);XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([head,...data]),xlName(nm,used))}
+    dl(xlsxBlob(wb),base+'.xlsx');status('Saved all '+names.length+' reports ('+total.toLocaleString()+' rows), one sheet each — '+base+'.xlsx');return}catch(e){console.error(e)}}
+  const enc=new TextEncoder(),used=new Set(),files=[];let k=0;
+  for(const [nm,rows] of names){k++;status('Saving all reports… '+k+'/'+names.length+' ('+nm+')');await sleep(0);const {head,data}=tableOf(st,t,nm,rows);
+    let fn=safeName(nm).trim()||'Report',u=fn,i=1;while(used.has(u.toLowerCase()))u=fn+'~'+(++i);used.add(u.toLowerCase());files.push({name:u+'.csv',data:enc.encode(csvOf(head,data))})}
+  dl(zipStore(files),base+'.zip');status('Saved all '+names.length+' reports ('+total.toLocaleString()+' rows) as one .zip with a .csv per report — '+base+'.zip')}
+/* ---------- interlocking relay status count ---------- */
+async function relayCount(){const st=S.inps,id=$('stn').value;if(!st.rows.length){status('Generate the Interlocking report first.');return}
+  let r;try{r=await call('/api/relaycount',{stn:id})}catch(e){status(down(e));return}
+  if(r.error){status(r.error);return}
+  st.custom=st.custom||{};st.custom['Relay Status Count']={cols:['SlNo','Relay Name','Relay Address','Pickup Count','Drop Count'],cells:r=>{const a=r[8].split('|');return [a[0],r[7],a[1],+a[2],+a[3]]}};
+  st.sheets.set('Relay Status Count',r.out);st.sheet='Relay Status Count';st.cols=null;st.colf={};st.page=1;render();status(r.msg)}
+
+function saveInputFailure(){status('Input Failure needs the KAVACH_INPUT.xls template (GroupName, FunName, Search, Status, Time), which is not part of the source code. Send me that file to enable it.')}
+/* ---------- graphs ---------- */
+let G={series:new Map(),cur:null};
+function graphGen(){if(!DBSET){status('Load the section database (.mdb) first.');return Promise.resolve()}const id=$('gstn').value;if(!id){status('Pick a station.');return Promise.resolve()}
+  const t=TABS.find(x=>x.graph),o=snap(t);
+  return enqueue(t,async()=>{jset(t,'starting…');
+    const poll=setInterval(async()=>{try{const p=await call('/api/progress');if(p.text)jset(t,p.text)}catch(e){}},700);
+    let r;try{r=await call('/api/graph',{from:o.from,to:o.to,stn:id,cfg:cfgOut(),fn:FN})}catch(e){clearInterval(poll);jset(t,down(e),true);return}
+    clearInterval(poll);if(r.error){jset(t,r.error,true);return}if(r.keep){jset(t,r.msg,true);return}
+    G.series=new Map(r.series);const names=r.series;
+    $('gev').innerHTML=names.map(([k,a])=>`<option value="${esc(k)}">${esc(k)} (${a.length})</option>`).join('')||'<option value="">no numeric events</option>';
+    jset(t,r.msg,true);drawGraph()})}
+
+function drawGraph(){const k=$('gev').value,a=G.series.get(k);const box=$('gsvg');if(!a||a.length<2){box.innerHTML='<p class="empty">No numeric data to plot.</p>';$('gstat').textContent='';return}
+  a.sort((x,y)=>x[0]-y[0]);const W=980,H=380,L=56,R=16,T=16,B=34;let lo=Infinity,hi=-Infinity,sum=0;for(const [,v] of a){if(v<lo)lo=v;if(v>hi)hi=v;sum+=v}
+  if(lo===hi){lo-=1;hi+=1}const t0=a[0][0],t1=a[a.length-1][0]||t0+1;const X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R),Y=v=>T+(1-(v-lo)/(hi-lo))*(H-T-B);
+  const step=Math.ceil(a.length/4000);const pts=[];for(let i=0;i<a.length;i+=step)pts.push(X(a[i][0]).toFixed(1)+','+Y(a[i][1]).toFixed(1));
+  let g='';for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" class="gl"/><text x="${L-6}" y="${y+4}" text-anchor="end">${+v.toFixed(2)}</text>`}
+  for(let i=0;i<=5;i++){const t=t0+(t1-t0)*i/5,x=X(t),d=new Date(t);g+=`<text x="${x}" y="${H-12}" text-anchor="middle">${d.toISOString().slice(11,19)}</text>`}
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" id="gs"><rect x="0" y="0" width="${W}" height="${H}" class="gbg"/>${g}<polyline points="${pts.join(' ')}" class="gp"/><line id="gx" y1="${T}" y2="${H-B}" class="gc" style="display:none"/><circle id="gd" r="4" class="gdot" style="display:none"/></svg>`;
+  $('gstat').textContent=`${k}: ${a.length.toLocaleString()} points · min ${+lo.toFixed(3)} · max ${+hi.toFixed(3)} · avg ${+(sum/a.length).toFixed(3)}`;
+  const svg=$('gs');svg.onmousemove=e=>{const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W;const t=t0+(x-L)/(W-L-R)*(t1-t0);let lo_=0,hi_=a.length-1;while(lo_<hi_){const m=(lo_+hi_)>>1;if(a[m][0]<t)lo_=m+1;else hi_=m}const p=a[Math.max(0,Math.min(a.length-1,lo_))];
+    $('gx').style.display=$('gd').style.display='';$('gx').setAttribute('x1',X(p[0]));$('gx').setAttribute('x2',X(p[0]));$('gd').setAttribute('cx',X(p[0]));$('gd').setAttribute('cy',Y(p[1]));$('gstat').textContent=`${k} · ${new Date(p[0]).toISOString().replace('T',' ').slice(0,19)} · ${p[1]}`};
+  svg.onmouseleave=()=>{$('gx').style.display=$('gd').style.display='none'}}
+/* ---------- settings / help ---------- */
+function openSettings(){const st=S[tab.id];$('sRows').value=CFG.rows;$('sSave').value=CFG.saveTitle;$('sPrint').value=CFG.printTitle;$('sFreeze').value=CFG.freeze;$('sTemp').value=CFG.temp;$('sFwd').value=CFG.fwdHigh;$('sRevG').value=CFG.revGood;$('sRevF').value=CFG.revFair;$('sGRep').value=CFG.gprsRepeat;$('sGMin').value=CFG.gprsMin;$('sGCnt').checked=!!CFG.gprsShowCount;
+  const cols=st.rows.length?colsFor(st):[];const hid=st.hidden[st.sheet]||{};
+  $('sCols').innerHTML=cols.length?cols.map(c=>`<label><input type="checkbox" data-n="${esc(c)}" ${hid[c]?'':'checked'}> ${esc(c)}</label>`).join(''):'<p class="sub">Generate a report to list its columns.</p>';
+  $('sFn').value=Object.entries(FN).map(([k,v])=>k+','+v).join('\n');$('dlgSet').showModal()}
+function saveSettings(){CFG.rows=Math.max(10,Math.min(5000,+$('sRows').value||200));CFG.saveTitle=$('sSave').value;CFG.printTitle=$('sPrint').value;CFG.freeze=Math.max(0,Math.min(8,+$('sFreeze').value||0));
+  {const n=(id,d)=>{const v=parseFloat($(id).value);return isNaN(v)?d:v};CFG.temp=n('sTemp',60);CFG.fwdHigh=n('sFwd',10.5);CFG.revGood=n('sRevG',0.5);CFG.revFair=Math.max(n('sRevF',0.8),CFG.revGood);CFG.gprsRepeat=Math.max(1,Math.round(n('sGRep',8)));CFG.gprsMin=Math.max(1,Math.round(n('sGMin',2)));CFG.gprsShowCount=$('sGCnt').checked}
+  const st=S[tab.id];const hid={};document.querySelectorAll('#sCols input').forEach(i=>{if(!i.checked)hid[i.dataset.n]=1});if(st.rows.length)st.hidden[st.sheet]=hid;
+  FN={};for(const ln of $('sFn').value.split(/\r?\n/)){const m=/^\s*(\d+)\s*[,;\t]\s*(.+?)\s*$/.exec(ln);if(m)FN[m[1]]=m[2]}
+  try{localStorage.setItem('kd_fn',JSON.stringify(FN));localStorage.setItem('kd_cfg',JSON.stringify(CFG))}catch(e){}
+  $('dlgSet').close();const had=S.health.rows.length;if(had&&tab.id==='health')generate();else{Promise.all(['health','flt'].map(id=>deriveFor(TABS.find(x=>x.id===id)))).then(render)}}
+/* ---------- wiring ---------- */
+try{const f=JSON.parse(localStorage.getItem('kd_fn')||'{}');if(f&&typeof f==='object')FN=f;const c=JSON.parse(localStorage.getItem('kd_cfg')||'{}');if(c&&c.rows)CFG=Object.assign(CFG,c)}catch(e){}
+$('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=(r.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))=='dark'?'light':'dark'};
+$('day').onchange=()=>{const d=$('day').value;if(d){$('from').value=d+'T00:00:00';$('to').value=d+'T23:59:59';drawTabs()}};
+$('from').onchange=$('to').onchange=drawTabs;
+$('dbSel').onchange=()=>{const n=$('dbSel').value;if(n)loadDbName(n)};
+$('btnDb').onclick=()=>$('mdb').click();$('mdb').onchange=async e=>{const f=e.target.files[0];if(f)await uploadDb(f);e.target.value=''};
+$('rootSel').onchange=loadIndex;$('btnDir').onclick=loadIndex;
+$('apiUrl').onchange=()=>{API=$('apiUrl').value.trim().replace(/\/+$/,'');try{localStorage.setItem('kd_api',API)}catch(e){}connect()};
+$('btnGen').onclick=()=>{generate(tab)};$('btnClr').onclick=()=>{const st=S[tab.id];closePop();$('stn').value='';$('q').value='';st.colf={};st.sheet='All';st.cols=null;st.page=1;render()};
+$('viewBy').onchange=async()=>{const t=tab,st=S[t.id];st.viewBy=$('viewBy').value;st.loco='';st.cols=null;st.page=1;st.colf={};st.view=null;
+  if(st.rows.length){status('Arranging '+st.rows.length.toLocaleString()+' rows '+(st.viewBy==='loco'?'loco':'station')+' wise…');await sleep(30);applyOrder(st);status(t.name+': '+(st.viewBy==='loco'?'loco wise':'station wise'))}
+  if(tab===t){syncView();render()}};
+$('locoSel').onchange=()=>{const st=S[tab.id];st.loco=$('locoSel').value;st.page=1;render()};
+$('gMin').onchange=()=>{CFG.gprsMin=Math.max(1,parseInt($('gMin').value,10)||2);saveCfg();const tt=TABS.find(x=>x.id==='flt');deriveFor(tt).then(()=>{S.flt.page=1;render();status('Fault Msg Count: minimum count '+CFG.gprsMin)})};
+$('gCnt').onclick=()=>{CFG.gprsShowCount=!CFG.gprsShowCount;saveCfg();deriveFor(TABS.find(x=>x.id==='flt')).then(()=>{S.flt.page=1;render()})};
+$('sheetSel').onchange=()=>{const st=S[tab.id];st.sheet=$('sheetSel').value;st.cols=null;st.colf={};st.page=1;render()};
+$('q').oninput=()=>{S[tab.id].page=1;clearTimeout(window.__qt);window.__qt=setTimeout(render,250)};
+const go=p=>{const st=S[tab.id];if(!st.view)return;const pages=Math.max(1,Math.ceil(st.view.length/CFG.rows));st.page=Math.max(1,Math.min(pages,p));render()};
+$('pf').onclick=()=>go(1);$('pp').onclick=()=>go(S[tab.id].page-1);$('pn').onclick=()=>go(S[tab.id].page+1);$('pl').onclick=()=>go(1e9);$('pgNo').onchange=()=>go(+$('pgNo').value||1);
+$('bSave').onclick=()=>{const t=tab,st=S[t.id];if(!st.view){status('Nothing to save.');return}status('Saving…');setTimeout(()=>exportSheet(st,t),30)};
+$('bSaveAll').onclick=()=>{const t=tab,st=S[t.id];if(!st.rows.length){status('Nothing to save.');return}status('Saving all reports…');setTimeout(()=>exportAll(st,t),30)};
+$('bPrint').onclick=()=>{document.body.dataset.pt=CFG.printTitle||tab.name;window.print()};
+$('relayCnt').onclick=relayCount;$('saveFail').onclick=saveInputFailure;
+$('btnSet').onclick=openSettings;$('sOk').onclick=saveSettings;$('sCancel').onclick=()=>$('dlgSet').close();
+$('btnHelp').onclick=()=>$('dlgHelp').showModal();$('hClose').onclick=()=>$('dlgHelp').close();
+$('gGen').onclick=graphGen;$('gev').onchange=drawGraph;
+drawTabs();pick(TABS[0]);connect();
+window.__kd={generate,loadDbName,loadIndex,connect,get idx(){return idx},get S(){return S},TABS,pick,get tab(){return tab},exportSheet,exportAll,applyOrder,zipStore,render,graphGen,drawGraph,relayCount};
+}
+
+kdUI();</script>
+</body>
+</html>
